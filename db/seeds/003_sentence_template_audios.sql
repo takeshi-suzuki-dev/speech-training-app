@@ -10,5 +10,7 @@ select
   null
 from public.sentence_templates st
 join public.sentence_categories sc on sc.id = st.category_id
-where sc.category_key in ('daily', 'interview', 'tech', 'portfolio')
+where sc.category_key in (
+  'req_design', 'implementation', 'troubleshooting', 'testing_review', 'git_release', 'progress_collab', 'coding_interview'
+)
 on conflict (sentence_template_id, voice_role) do nothing;
