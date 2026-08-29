@@ -448,8 +448,9 @@ export default function Home() {
     <main className="min-h-dvh bg-linear-to-br from-pink-50 via-blue-50 to-emerald-50">
       {/* ── Top bar ── */}
       <header className="max-w-300 mx-auto flex items-center px-6 py-5">
-        <span className="text-lg font-black text-gray-800 tracking-tight">
-          🗣️ <span className="text-purple-500">Cadence</span>
+        {/* Same mark and gradient as AppNav and the favicon. */}
+        <span className="text-lg font-black tracking-tight bg-linear-to-r from-pink-400 to-violet-400 bg-clip-text text-transparent">
+          ✦ Cadence
         </span>
       </header>
 
