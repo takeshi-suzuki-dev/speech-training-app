@@ -484,14 +484,16 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Demo screenshot / video placeholder */}
+        {/* Demo video */}
         <div className="bg-white rounded-2xl shadow-sm p-3">
-          <div className="aspect-video rounded-xl bg-linear-to-br from-purple-50 to-pink-50 flex flex-col items-center justify-center gap-2 border-2 border-dashed border-purple-200">
-            <span className="text-3xl">▶️</span>
-            <p className="text-xs font-bold text-purple-400">
-              Demo video / screenshot goes here
-            </p>
-          </div>
+          <video
+            className="aspect-video rounded-xl w-full"
+            src="/videos/cadence-demo.mp4"
+            muted
+            controls
+            playsInline
+            preload="metadata"
+          />
         </div>
       </section>
 
