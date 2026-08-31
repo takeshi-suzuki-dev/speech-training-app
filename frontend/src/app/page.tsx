@@ -402,7 +402,7 @@ function ArchitectureDiagram() {
 // ── Section label (shared style with pronunciation page) ─────
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[11px] font-bold tracking-widest uppercase text-purple-300 mb-3">
+    <p className="text-[11px] font-bold tracking-widest uppercase text-purple-400 mb-3">
       {children}
     </p>
   );
@@ -447,9 +447,9 @@ export default function Home() {
   return (
     <main className="min-h-dvh bg-linear-to-br from-pink-50 via-blue-50 to-emerald-50">
       {/* ── Top bar ── */}
-      <header className="max-w-300 mx-auto flex items-center px-6 py-5">
+      <header className="max-w-300 mx-auto flex items-center px-6 py-3">
         {/* Same mark and gradient as AppNav and the favicon. */}
-        <span className="text-lg font-black tracking-tight bg-linear-to-r from-pink-400 to-violet-400 bg-clip-text text-transparent">
+        <span className="text-3xl font-black tracking-tight bg-linear-to-r from-pink-400 to-violet-400 bg-clip-text text-transparent">
           ✦ Cadence
         </span>
       </header>
@@ -518,7 +518,7 @@ export default function Home() {
       {/* ── Tech stack & architecture ── */}
       <section className="max-w-300 mx-auto px-6 pb-16">
         <SectionLabel>Under the hood</SectionLabel>
-        <div className="bg-slate-50/70 rounded-2xl shadow-sm p-4 md:p-8">
+        <div className="bg-slate-50/70 rounded-2xl shadow-sm p-4 ">
           <ArchitectureDiagram />
         </div>
       </section>
