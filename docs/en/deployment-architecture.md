@@ -41,9 +41,44 @@ Vercel (Next.js)             CloudFront  (TLS termination)
 | Secrets        | Secrets Manager: `cadence/backend`, `cadence/firebase-service-account` |
 | Logs           | CloudWatch Logs: `/ecs/cadence-backend`                                |
 | IAM            | Task execution role `cadenceTaskExecutionRole`                         |
+| CI/CD          | GitHub Actions; IAM role `cadence-github-actions` assumed through OIDC |
 
 Region: `ap-northeast-1`. Operational procedures are in
 [`infra/DEPLOY.md`](../../infra/DEPLOY.md).
+
+---
+
+## Deployment pipeline
+
+Backend deployments run from GitHub Actions
+(`.github/workflows/backend-deploy.yml`) on every push to `main` that touches
+`backend/` or the workflow itself, and can also be started by hand
+(`workflow_dispatch`).
+
+```
+push to main (backend/**)
+  │
+  ▼
+build job:  OIDC → docker build (tag = commit SHA) → Trivy scan → push to ECR
+  │
+  ▼
+deploy job: OIDC → fetch current task definition → swap image
+            → register new revision → update service → wait for stability
+```
+
+- **OIDC instead of access keys.** The workflow exchanges GitHub's OIDC token
+  for temporary credentials of the IAM role `cadence-github-actions`. No AWS
+  keys are stored in the repository or in GitHub secrets.
+- **Commit SHA tags.** Every image is tagged with the commit that built it, so
+  the running task definition revision identifies exactly which code is live.
+- **Scan before push.** Trivy scans the image before it reaches ECR. Fixable
+  CRITICAL vulnerabilities fail the build, so a vulnerable image is never
+  pushed or deployed.
+- **The live task definition is the base.** The deploy job starts from the task
+  definition currently registered in ECS and replaces only the image. Changes to
+  environment variables, secrets, or cpu/memory are still made by registering
+  `infra/cadence-backend-taskdef.json` by hand — see
+  [`infra/DEPLOY.md`](../../infra/DEPLOY.md).
 
 ---
 
@@ -138,9 +173,13 @@ a schema change or session lookup.
 
 **`latest` image tags hide stale deployments.** A code fix was verified locally
 but the rebuilt image was never pushed, so ECS kept pulling the previous image
-and the fix appeared not to work. Tagging by commit hash would make this
-impossible; until then, push and `--force-new-deployment` are treated as a single
-step.
+and the fix appeared not to work. Resolved in Phase 2.1: the pipeline tags each
+image with its commit SHA and registers a new task definition revision, so a
+stale image can no longer be mistaken for the current one.
+
+**The first vulnerability scan failed the build.** When Trivy was added to the
+pipeline, it reported CRITICAL CVEs in the dependencies of the Spring Boot version that
+had been running until then. Upgrading Spring Boot to 4.0.9 cleared them.
 
 ---
 

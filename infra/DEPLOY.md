@@ -20,48 +20,111 @@ though the frontend has moved off AWS.
 
 ## Backend redeploy (code change)
 
-Run from the `backend/` directory.
+Backend deployments are automated (Phase 2.1). Pushing a change under
+`backend/` to `main` runs `.github/workflows/backend-deploy.yml`, which:
+
+1. Authenticates to AWS through OIDC (role `cadence-github-actions`)
+2. Builds the image, tagged with the commit SHA
+3. Scans it with Trivy — fixable CRITICAL vulnerabilities fail the run here,
+   before anything is pushed
+4. Pushes the image to ECR
+5. Registers a new task definition revision with that image and updates
+   `cadence-backend-svc`, waiting until the service is stable
+
+To redeploy without a code change, run the workflow from
+**Actions → Backend deploy → Run workflow**.
+
+The service's desired count is not changed by the pipeline. If the service is
+scaled to 0 (see "Cost control"), a deployment registers the new revision but
+starts no task until it is scaled back to 1.
+
+If the Trivy step fails, read the report in the job log and upgrade the
+affected dependency (the first run was fixed by upgrading Spring Boot).
+
+### Roll back to the previous revision
 
 ```bash
-# 0. Start Docker Desktop if it is not already running
-docker info > /dev/null 2>&1 || open -a Docker
+# List recent revisions (newest first)
+aws ecs list-task-definitions --family-prefix cadence-backend --sort DESC \
+  --max-items 5 --region ap-northeast-1
 
-# 1. Build (amd64 is required for Fargate)
-docker build --platform=linux/amd64 -t cadence-backend:local .
-
-# 2. Log in to ECR (token expires after 12 hours)
-aws ecr get-login-password --region ap-northeast-1 \
-  | docker login --username AWS --password-stdin 459100131283.dkr.ecr.ap-northeast-1.amazonaws.com
-
-# 3. Tag and push
-docker tag cadence-backend:local \
-  459100131283.dkr.ecr.ap-northeast-1.amazonaws.com/cadence-backend:latest
-
-docker push 459100131283.dkr.ecr.ap-northeast-1.amazonaws.com/cadence-backend:latest
-
-# 4. Force ECS to pull the new image
+# Point the service at an earlier revision
 aws ecs update-service \
-  --cluster cadence-cluster \
-  --service cadence-backend-svc \
-  --task-definition cadence-backend --desired-count 1 \
-  --force-new-deployment \
-  --region ap-northeast-1 \
-  --query 'service.{Name:serviceName,TaskDef:taskDefinition}' --output table
+  --cluster cadence-cluster --service cadence-backend-svc \
+  --task-definition cadence-backend:<REVISION> \
+  --region ap-northeast-1
 ```
 
-Only when the task definition itself changed (env vars, cpu/memory, secrets).
-Run these from the repository root:
+### Task definition changes (env vars, cpu/memory, secrets)
+
+The pipeline starts from the task definition currently registered in ECS and
+replaces only the image, so these changes are still registered by hand from
+`infra/cadence-backend-taskdef.json`.
+
+**Do not register the file as-is.** Its `image` still points to `:latest`,
+which the pipeline no longer pushes; registering it unchanged would roll the
+service back to an old image. Set the image to the one currently running
+first. Run from the repository root:
 
 ```bash
+# 1. Image of the current revision
+IMAGE=$(aws ecs describe-task-definition --task-definition cadence-backend \
+  --region ap-northeast-1 \
+  --query 'taskDefinition.containerDefinitions[?name==`backend`].image' --output text)
+echo "$IMAGE"   # should end with a commit SHA
+
+# 2. Register the file with that image
+jq --arg img "$IMAGE" \
+  '(.containerDefinitions[] | select(.name=="backend") | .image) = $img' \
+  infra/cadence-backend-taskdef.json > /tmp/taskdef.json
+
 aws ecs register-task-definition \
-  --cli-input-json file://infra/cadence-backend-taskdef.json \
+  --cli-input-json file:///tmp/taskdef.json \
   --region ap-northeast-1 \
   --query 'taskDefinition.{Family:family,Rev:revision}' --output table
 
+# 3. Roll out
 aws ecs update-service \
   --cluster cadence-cluster --service cadence-backend-svc \
-  --task-definition cadence-backend \
-  --desired-count 1　--force-new-deployment \
+  --task-definition cadence-backend --desired-count 1 \
+  --region ap-northeast-1
+```
+
+### Manual deploy (fallback when GitHub Actions is unavailable)
+
+Run from the `backend/` directory. This mirrors the pipeline: SHA tag, new
+revision, rollout. Trivy is skipped, so use it only when the pipeline cannot run.
+
+```bash
+docker info > /dev/null 2>&1 || open -a Docker
+
+REGISTRY=459100131283.dkr.ecr.ap-northeast-1.amazonaws.com
+TAG=$(git rev-parse HEAD)
+
+# 1. Build (amd64 is required for Fargate)
+docker build --platform=linux/amd64 -t $REGISTRY/cadence-backend:$TAG .
+
+# 2. Log in to ECR and push
+aws ecr get-login-password --region ap-northeast-1 \
+  | docker login --username AWS --password-stdin $REGISTRY
+docker push $REGISTRY/cadence-backend:$TAG
+
+# 3. New revision from the current one, with only the image replaced
+aws ecs describe-task-definition --task-definition cadence-backend \
+  --region ap-northeast-1 --query taskDefinition \
+  | jq --arg img "$REGISTRY/cadence-backend:$TAG" \
+    '(.containerDefinitions[] | select(.name=="backend") | .image) = $img
+     | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+           .compatibilities, .registeredAt, .registeredBy)' > /tmp/taskdef.json
+
+aws ecs register-task-definition --cli-input-json file:///tmp/taskdef.json \
+  --region ap-northeast-1 \
+  --query 'taskDefinition.{Family:family,Rev:revision}' --output table
+
+# 4. Roll out
+aws ecs update-service \
+  --cluster cadence-cluster --service cadence-backend-svc \
+  --task-definition cadence-backend --desired-count 1 \
   --region ap-northeast-1
 ```
 

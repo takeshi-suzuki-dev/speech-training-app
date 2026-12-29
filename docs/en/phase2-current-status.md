@@ -1,6 +1,6 @@
 # Phase 2 Current Status
 
-Last updated: 2026-08-10
+Last updated: 2026-12-29
 
 ## Summary
 
@@ -94,9 +94,7 @@ Completed after Phase 2 was declared done, while stabilising for release:
 ## Remaining Work
 
 - Multiple sample-audio voice options are implemented at the database/design level (`sentence_template_voice_options`) but not yet exposed through the API or UI. This is deferred to Phase 3.
-- Images are tagged `latest`, which makes it impossible to tell which build is running and allowed a stale image to be deployed once. Tagging by commit hash is the fix.
-- Backend deployment is manual, following `infra/DEPLOY.md`. No pipeline yet.
-  The frontend deploys automatically from Vercel on push.
+- ~~Images are tagged `latest`~~ and ~~backend deployment is manual~~ — both resolved in Phase 2.1. A GitHub Actions pipeline now builds, scans (Trivy), pushes, and deploys the backend on push to `main`, tagging each image with its commit SHA. See `roadmap.md` (Phase 2.1) and `deployment-architecture.md`. The frontend deploys automatically from Vercel on push.
 - Automated coverage stops at the shared pronunciation components. The page, the hooks, and the backend have none, so the manual testing checklist (`phase2-manual-testing-checklist.md`) remains the primary regression check.
 
 ## Main Risk (Mitigated)

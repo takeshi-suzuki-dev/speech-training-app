@@ -29,6 +29,7 @@ This project is developed in phases:
 - Phase 0: PoC — completed
 - Phase 1: Fixed-template MVP — completed
 - Phase 2: Authentication, allowlist-gated access, user-defined practice sentences, and AWS deployment — completed
+- Phase 2.1: Backend CI/CD (GitHub Actions, OIDC, Trivy, ECS deployment) — in progress
 - Phase 3: Plan-based features, billing, multiple sample-audio voice options, and IT engineer vocabulary practice
 - Phase 4: Interview FAQ and free-answer practice
 
@@ -119,6 +120,12 @@ For details:
 - ECR, Secrets Manager, CloudWatch Logs
 - Docker multi-stage builds
 
+### CI/CD
+
+- GitHub Actions (backend build, scan, push, and ECS deployment on push to `main`)
+- OIDC federation to AWS — no long-lived access keys stored in GitHub
+- Trivy image scanning (the build fails on fixable CRITICAL vulnerabilities)
+
 ---
 
 ## Current Status
@@ -194,8 +201,8 @@ Deployment scope, completed after the application work above:
 Remaining before broader use:
 
 - Multiple sample-audio voice options (implemented at the database/design level; not yet exposed via API or UI — deferred to Phase 3)
-- Image tagging by commit hash instead of `latest`
-- Automated backend deployment pipeline; backend deployments are currently manual, following the runbook
+- ~~Image tagging by commit hash instead of `latest`~~ — done in Phase 2.1
+- ~~Automated backend deployment pipeline~~ — done in Phase 2.1
 
 ### After Phase 2 — Release stabilization
 
@@ -203,6 +210,24 @@ Remaining before broader use:
 - A single `useAuthStore` (Zustand) replacing three separate `onAuthStateChanged` subscriptions — a deliberate, narrowly scoped exception to the project's hook-local state convention
 - Route guards on `/pronunciation` and `/history`, with an `isAuthInitialized` flag so an already-signed-in visitor isn't briefly redirected on load
 - Frontend moved from a second Fargate task to Vercel, cutting roughly a third of the monthly cost and reducing frontend deployment to a git push. CloudFront remains, now fronting only the API
+
+### Phase 2.1 — Backend CI/CD (in progress)
+
+Replaces the manual backend runbook with a GitHub Actions pipeline (`.github/workflows/backend-deploy.yml`). A push to `main` that touches `backend/` runs:
+
+1. Authenticate to AWS through OIDC (IAM role `cadence-github-actions`)
+2. Build the backend image, tagged with the commit SHA
+3. Scan it with Trivy; fixable CRITICAL vulnerabilities fail the build before anything is pushed
+4. Push the image to ECR
+5. Register a new task definition revision with that image and roll it out to ECS, waiting until the service is stable
+
+The first Trivy run found critical CVEs in the Spring Boot dependencies, fixed by upgrading Spring Boot to 4.0.9.
+
+Remaining in this phase:
+
+- Approval gate before production deployment (GitHub environment with required reviewers)
+- Automatic rollback on failed deployments (ECS deployment circuit breaker) and a documented manual rollback
+- Terraform for the ECR repository and the GitHub Actions IAM role (import of existing resources)
 
 For details:
 

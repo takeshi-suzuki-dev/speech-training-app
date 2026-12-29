@@ -96,6 +96,35 @@ Users can log in and safely practice with their own private interview answers an
 
 ---
 
+## Phase 2.1: Backend CI/CD — In Progress
+
+### Goal
+
+Replace the manual backend deployment runbook with an automated, auditable pipeline, so every running image can be traced to a commit.
+
+### Scope
+
+- GitHub Actions workflow triggered by pushes to `main` that touch `backend/` — done
+- OIDC federation from GitHub Actions to AWS, with no long-lived access keys — done
+- Image tagging by commit SHA instead of `latest` — done
+- Trivy image scan before push; fixable CRITICAL vulnerabilities fail the build — done
+- ECS deployment of a new task definition revision, waiting for service stability — done
+- Approval gate before production deployment
+- Automatic rollback on failed deployments, plus a documented manual rollback
+- Terraform for the ECR repository and the GitHub Actions IAM role
+
+### Out of Scope
+
+- Frontend pipeline (Vercel already deploys on push)
+- Terraform for the ALB, CloudFront, and ECS service
+- Multiple environments beyond production
+
+### Goal State
+
+A backend change merged to `main` reaches ECS without manual steps, only after passing a vulnerability scan and an approval, and a failed rollout returns to the previous revision.
+
+---
+
 ## Phase 3: Plan-based Features, Billing, and IT Engineer Vocabulary Practice
 
 ### Goal
@@ -182,6 +211,7 @@ Users can practice personalized interview answers and gradually move toward free
 | Phase 0 | Validate feasibility                                            |
 | Phase 1 | Make fixed-template practice usable                             |
 | Phase 2 | Add authentication and private user-defined practice            |
+| Phase 2.1 | Automate backend deployment (CI/CD)                           |
 | Phase 3 | Add plan-based monetization and IT engineer vocabulary practice |
 | Phase 4 | Add interview FAQ and free-answer practice                      |
 
