@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "backend/**"
+      - "infra/cadence-backend-taskdef.json"
       - ".github/workflows/backend-deploy.yml"
   workflow_dispatch:
 
@@ -19,7 +20,6 @@ env:
   ECR_REPOSITORY: cadence-backend
   ECS_CLUSTER: cadence-cluster
   ECS_SERVICE: cadence-backend-svc
-  TASK_FAMILY: cadence-backend
   CONTAINER_NAME: backend
 
 jobs:
@@ -55,22 +55,18 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Download current task definition
-        run: |
-          aws ecs describe-task-definition \
-            --task-definition ${{ env.TASK_FAMILY }} \
-            --query taskDefinition > taskdef.json
-
       - id: render
         name: Set new image in task definition
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
-          task-definition: taskdef.json
+          task-definition: infra/cadence-backend-taskdef.json
           container-name: ${{ env.CONTAINER_NAME }}
           image: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
 
