@@ -12,7 +12,7 @@
   "containerDefinitions": [
     {
       "name": "backend",
-      "image": "459100131283.dkr.ecr.ap-northeast-1.amazonaws.com/cadence-backend:latest",
+      "image": "459100131283.dkr.ecr.ap-northeast-1.amazonaws.com/cadence-backend:SET_BY_CI",
       "essential": true,
       "portMappings": [
         {

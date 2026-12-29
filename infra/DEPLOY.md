@@ -28,7 +28,8 @@ Backend deployments are automated (Phase 2.1). Pushing a change under
 3. Scans it with Trivy — fixable CRITICAL vulnerabilities fail the run here,
    before anything is pushed
 4. Pushes the image to ECR
-5. Registers a new task definition revision with that image and updates
+5. Renders `infra/cadence-backend-taskdef.json` with that image, registers it
+   as a new task definition revision, and updates
    `cadence-backend-svc`, waiting until the service is stable
 
 To redeploy without a code change, run the workflow from
@@ -57,38 +58,15 @@ aws ecs update-service \
 
 ### Task definition changes (env vars, cpu/memory, secrets)
 
-The pipeline starts from the task definition currently registered in ECS and
-replaces only the image, so these changes are still registered by hand from
-`infra/cadence-backend-taskdef.json`.
+`infra/cadence-backend-taskdef.json` is the source of truth. Edit it and push
+to `main`; the pipeline builds the image, puts its SHA tag into the file's
+`image` field, registers the result as a new revision, and rolls it out.
 
-**Do not register the file as-is.** Its `image` still points to `:latest`,
-which the pipeline no longer pushes; registering it unchanged would roll the
-service back to an old image. Set the image to the one currently running
-first. Run from the repository root:
-
-```bash
-# 1. Image of the current revision
-IMAGE=$(aws ecs describe-task-definition --task-definition cadence-backend \
-  --region ap-northeast-1 \
-  --query 'taskDefinition.containerDefinitions[?name==`backend`].image' --output text)
-echo "$IMAGE"   # should end with a commit SHA
-
-# 2. Register the file with that image
-jq --arg img "$IMAGE" \
-  '(.containerDefinitions[] | select(.name=="backend") | .image) = $img' \
-  infra/cadence-backend-taskdef.json > /tmp/taskdef.json
-
-aws ecs register-task-definition \
-  --cli-input-json file:///tmp/taskdef.json \
-  --region ap-northeast-1 \
-  --query 'taskDefinition.{Family:family,Rev:revision}' --output table
-
-# 3. Roll out
-aws ecs update-service \
-  --cluster cadence-cluster --service cadence-backend-svc \
-  --task-definition cadence-backend --desired-count 1 \
-  --region ap-northeast-1
-```
+- Never put a secret value in `environment`. Store it in Secrets Manager
+  (`cadence/backend`) and reference it from `secrets` with the `:KEY::` suffix.
+- The file's `image` is the placeholder `:SET_BY_CI`. Registering the file by
+  hand without replacing it fails to pull the image, on purpose — see the
+  fallback below for a manual deploy.
 
 ### Manual deploy (fallback when GitHub Actions is unavailable)
 
@@ -109,13 +87,11 @@ aws ecr get-login-password --region ap-northeast-1 \
   | docker login --username AWS --password-stdin $REGISTRY
 docker push $REGISTRY/cadence-backend:$TAG
 
-# 3. New revision from the current one, with only the image replaced
-aws ecs describe-task-definition --task-definition cadence-backend \
-  --region ap-northeast-1 --query taskDefinition \
-  | jq --arg img "$REGISTRY/cadence-backend:$TAG" \
-    '(.containerDefinitions[] | select(.name=="backend") | .image) = $img
-     | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
-           .compatibilities, .registeredAt, .registeredBy)' > /tmp/taskdef.json
+# 3. New revision from the repository file, with the image replaced
+#    (run from backend/, so the file is one level up)
+jq --arg img "$REGISTRY/cadence-backend:$TAG" \
+  '(.containerDefinitions[] | select(.name=="backend") | .image) = $img' \
+  ../infra/cadence-backend-taskdef.json > /tmp/taskdef.json
 
 aws ecs register-task-definition --cli-input-json file:///tmp/taskdef.json \
   --region ap-northeast-1 \

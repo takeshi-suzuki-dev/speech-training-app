@@ -62,7 +62,7 @@ push to main (backend/**)
 build job:  OIDC → docker build (tag = commit SHA) → Trivy scan → push to ECR
   │
   ▼
-deploy job: OIDC → fetch current task definition → swap image
+deploy job: OIDC → infra/cadence-backend-taskdef.json with the new image
             → register new revision → update service → wait for stability
 ```
 
@@ -74,11 +74,13 @@ deploy job: OIDC → fetch current task definition → swap image
 - **Scan before push.** Trivy scans the image before it reaches ECR. Fixable
   CRITICAL vulnerabilities fail the build, so a vulnerable image is never
   pushed or deployed.
-- **The live task definition is the base.** The deploy job starts from the task
-  definition currently registered in ECS and replaces only the image. Changes to
-  environment variables, secrets, or cpu/memory are still made by registering
-  `infra/cadence-backend-taskdef.json` by hand — see
-  [`infra/DEPLOY.md`](../../infra/DEPLOY.md).
+- **The repository file is the source of truth.** The deploy job renders
+  `infra/cadence-backend-taskdef.json` with the new image, so environment,
+  secret references, and cpu/memory changes are reviewed and deployed like code.
+  Secret values never appear in the file: it holds only Secrets Manager ARNs.
+  An earlier version based each revision on the one already registered in ECS,
+  which left two sources of truth and let the stale `:latest` image in the file
+  come back if it was registered by hand.
 
 ---
 
