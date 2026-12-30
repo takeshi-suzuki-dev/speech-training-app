@@ -1,0 +1,7 @@
+# Provider plugins and local state: never commit
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan
+# .terraform.lock.hcl IS committed (pins provider versions)
