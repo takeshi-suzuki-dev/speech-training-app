@@ -22,10 +22,6 @@
       ],
       "secrets": [
         {
-          "name": "AZURE_SPEECH_KEY",
-          "valueFrom": "arn:aws:secretsmanager:ap-northeast-1:459100131283:secret:cadence/backend-UPZgnt:AZURE_SPEECH_KEY::"
-        },
-        {
           "name": "AZURE_SPEECH_REGION",
           "valueFrom": "arn:aws:secretsmanager:ap-northeast-1:459100131283:secret:cadence/backend-UPZgnt:AZURE_SPEECH_REGION::"
         },
