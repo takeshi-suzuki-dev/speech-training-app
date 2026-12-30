@@ -41,7 +41,7 @@ Vercel (Next.js)             CloudFront  (TLS termination)
 | Secrets        | Secrets Manager: `cadence/backend`, `cadence/firebase-service-account` |
 | Logs           | CloudWatch Logs: `/ecs/cadence-backend`                                |
 | IAM            | Task execution role `cadenceTaskExecutionRole`                         |
-| CI/CD          | GitHub Actions; IAM role `cadence-github-actions` assumed through OIDC |
+| CI/CD          | GitHub Actions; IAM role `cadence-github-actions` assumed through OIDC (managed by Terraform) |
 
 Region: `ap-northeast-1`. Operational procedures are in
 [`infra/DEPLOY.md`](../../infra/DEPLOY.md).
@@ -50,16 +50,22 @@ Region: `ap-northeast-1`. Operational procedures are in
 
 ## Deployment pipeline
 
-Backend deployments run from GitHub Actions
-(`.github/workflows/backend-deploy.yml`) on every push to `main` that touches
-`backend/` or the workflow itself, and can also be started by hand
-(`workflow_dispatch`).
+Changes reach `main` only through pull requests. A ruleset requires a passing
+`backend-check` (`.github/workflows/backend-pr-check.yml`: tests, image build,
+Trivy) and allows squash merges only; administrators can bypass the checks only
+from a pull request, never by pushing directly. Claude Code Review comments on
+every pull request but is not a required check.
+
+After the merge, `.github/workflows/backend-deploy.yml` runs on every push to
+`main` that touches `backend/`, the task definition file, or the workflow
+itself, and can also be started by hand (`workflow_dispatch`).
 
 ```
-push to main (backend/**)
+push to main (backend/**, infra/cadence-backend-taskdef.json)
   │
   ▼
-build job:  OIDC → docker build (tag = commit SHA) → Trivy scan → push to ECR
+build job:  tests → OIDC → docker build (tag = commit SHA, layer cache)
+            → Trivy scan → push to ECR
   │
   ▼
 deploy job: OIDC → infra/cadence-backend-taskdef.json with the new image
@@ -81,6 +87,14 @@ deploy job: OIDC → infra/cadence-backend-taskdef.json with the new image
   An earlier version based each revision on the one already registered in ECS,
   which left two sources of truth and let the stale `:latest` image in the file
   come back if it was registered by hand.
+- **Failed rollouts roll back.** The ECS deployment circuit breaker is enabled
+  with rollback. A revision whose tasks keep failing to start is abandoned and
+  the service returns to the last successful revision; the deploy job then
+  fails with "Deployment … not found after stabilization". This is a service
+  setting in AWS, not in Terraform — see `infra/DEPLOY.md`.
+- **Pipeline resources as code.** The ECR repository, the OIDC provider, and
+  the IAM role and its policy are managed in `infra/terraform/` (imported from
+  the hand-made originals, state kept locally).
 
 ---
 
@@ -182,6 +196,24 @@ stale image can no longer be mistaken for the current one.
 **The first vulnerability scan failed the build.** When Trivy was added to the
 pipeline, it reported CRITICAL CVEs in the dependencies of the Spring Boot version that
 had been running until then. Upgrading Spring Boot to 4.0.9 cleared them.
+A day later Trivy failed again on Tomcat and HttpClient5 CVEs that no Spring
+Boot release had picked up yet. The fixed versions are pinned through Spring
+Boot's version properties in `pom.xml` (`tomcat.version`,
+`httpclient5.version`, `httpcore5.version`), to be removed once Spring Boot
+manages them.
+
+**The test passed only on the developer's machine.** The context-load test
+resolved `${AZURE_SPEECH_KEY}` and the other API keys from environment
+variables set on the Mac; in CI they were absent and the Spring context failed
+to start. The test profile now provides dummy values, since no test calls the
+external services.
+
+**A broken rollout takes a while to roll back.** Removing `AZURE_SPEECH_KEY`
+from the task definition on purpose, the new tasks failed at startup, and the
+circuit breaker returned the service to the previous revision about 22 minutes
+after the deployment started: each failed task takes one to two minutes, and
+ECS spaces out repeated restarts. Without the breaker, ECS would retry
+indefinitely.
 
 ---
 

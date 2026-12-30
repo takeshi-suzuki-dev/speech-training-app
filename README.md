@@ -29,7 +29,7 @@ This project is developed in phases:
 - Phase 0: PoC — completed
 - Phase 1: Fixed-template MVP — completed
 - Phase 2: Authentication, allowlist-gated access, user-defined practice sentences, and AWS deployment — completed
-- Phase 2.1: Backend CI/CD (GitHub Actions, OIDC, Trivy, ECS deployment) — in progress
+- Phase 2.1: Backend CI/CD (GitHub Actions, OIDC, Trivy, PR checks, circuit breaker, Terraform) — completed
 - Phase 3: Plan-based features, billing, multiple sample-audio voice options, and IT engineer vocabulary practice
 - Phase 4: Interview FAQ and free-answer practice
 
@@ -122,9 +122,14 @@ For details:
 
 ### CI/CD
 
-- GitHub Actions (backend build, scan, push, and ECS deployment on push to `main`)
+- GitHub Actions: tests, Trivy scan, and image build on every pull request; ECR push and ECS deployment on merge to `main`
 - OIDC federation to AWS — no long-lived access keys stored in GitHub
 - Trivy image scanning (the build fails on fixable CRITICAL vulnerabilities)
+- Branch ruleset on `main`: pull request and passing checks required, squash merge only
+- Claude Code Review on pull requests (advisory)
+- ECS deployment circuit breaker with automatic rollback
+- Terraform for the pipeline's AWS resources
+- Dependabot for GitHub Actions
 
 ---
 
@@ -211,23 +216,37 @@ Remaining before broader use:
 - Route guards on `/pronunciation` and `/history`, with an `isAuthInitialized` flag so an already-signed-in visitor isn't briefly redirected on load
 - Frontend moved from a second Fargate task to Vercel, cutting roughly a third of the monthly cost and reducing frontend deployment to a git push. CloudFront remains, now fronting only the API
 
-### Phase 2.1 — Backend CI/CD (in progress)
+### Phase 2.1 — Backend CI/CD — completed
 
-Replaces the manual backend runbook with a GitHub Actions pipeline (`.github/workflows/backend-deploy.yml`). A push to `main` that touches `backend/` runs:
+Replaced the manual backend runbook with a pull-request-based pipeline.
 
-1. Authenticate to AWS through OIDC (IAM role `cadence-github-actions`)
-2. Build the backend image, tagged with the commit SHA
-3. Scan it with Trivy; fixable CRITICAL vulnerabilities fail the build before anything is pushed
-4. Push the image to ECR
-5. Register a new task definition revision with that image and roll it out to ECS, waiting until the service is stable
+**Development flow**
 
-The first Trivy run found critical CVEs in the Spring Boot dependencies, fixed by upgrading Spring Boot to 4.0.9.
+1. Work on a branch and open a pull request
+2. `backend-check` runs tests, builds the image, and scans it with Trivy; Claude Code Review comments on the change
+3. Squash-merge to `main` (required: pull request and a passing `backend-check`; direct pushes are rejected)
+4. `backend-deploy.yml` runs the tests again, builds and scans the image (tagged with the commit SHA), pushes it to ECR, and deploys a new task definition revision to ECS
 
-Remaining in this phase:
+**Safety nets**
 
-- Approval gate before production deployment (GitHub environment with required reviewers)
-- Automatic rollback on failed deployments (ECS deployment circuit breaker) and a documented manual rollback
-- Terraform for the ECR repository and the GitHub Actions IAM role (import of existing resources)
+- OIDC federation to AWS — no long-lived access keys in GitHub
+- Trivy before push — a vulnerable image is never pushed or deployed
+- `main` ruleset — admins can bypass only through a pull request, never by pushing directly
+- ECS deployment circuit breaker — a revision that fails to start is rolled back automatically, and the pipeline run fails
+- Terraform for the pipeline's AWS resources (ECR repository, OIDC provider, IAM role and policy) in `infra/terraform/`
+- Dependabot keeps the GitHub Actions used by the workflows up to date
+
+**Problems found along the way**
+
+- Trivy failed the build twice: first on the Spring Boot version that had been running (fixed by upgrading to 4.0.9), then on Tomcat and HttpClient5 CVEs that Spring Boot had not picked up yet (fixed by overriding `tomcat.version`, `httpclient5.version`, and `httpcore5.version` in `pom.xml` until it does)
+- The task definition had two sources of truth (the file in the repository and the revision in ECS); the stale `:latest` image in the file would have rolled the service back if registered by hand. The pipeline now renders the repository file, which is the only source
+- The context-load test passed locally only because the Mac had the API keys set as environment variables; it failed in CI. The test profile now supplies dummy values
+- A deliberately broken revision (missing `AZURE_SPEECH_KEY`) was rolled back by the circuit breaker after about 22 minutes, and the pipeline reported the failure
+
+**Decisions**
+
+- No approval gate on deployment: with one developer and one environment, an approval step only repeats the merge decision. The merge gate is the required `backend-check`
+- Dependabot covers GitHub Actions only. Application dependencies (Maven, npm) are not auto-updated while test coverage is thin; Trivy still checks them on every build
 
 For details:
 
