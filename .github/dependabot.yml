@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # Keep GitHub Actions up to date (e.g. Node.js runtime deprecations).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci

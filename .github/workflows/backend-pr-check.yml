@@ -11,9 +11,9 @@ jobs:
   backend-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -23,8 +23,17 @@ jobs:
         working-directory: backend
         run: ./mvnw -B test
 
+      - uses: docker/setup-buildx-action@v4
+
+      # Same cache scope as the deploy workflow, so PRs reuse layers built on main.
       - name: Build image
-        run: docker build -t cadence-backend:pr-${{ github.sha }} backend
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          load: true
+          tags: cadence-backend:pr-${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
