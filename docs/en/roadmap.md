@@ -96,7 +96,7 @@ Users can log in and safely practice with their own private interview answers an
 
 ---
 
-## Phase 2.1: Backend CI/CD — In Progress
+## Phase 2.1: Backend CI/CD — Completed
 
 ### Goal
 
@@ -108,20 +108,27 @@ Replace the manual backend deployment runbook with an automated, auditable pipel
 - OIDC federation from GitHub Actions to AWS, with no long-lived access keys — done
 - Image tagging by commit SHA instead of `latest` — done
 - Trivy image scan before push; fixable CRITICAL vulnerabilities fail the build — done
-- ECS deployment of a new task definition revision, waiting for service stability — done
-- Approval gate before production deployment
-- Automatic rollback on failed deployments, plus a documented manual rollback
-- Terraform for the ECR repository and the GitHub Actions IAM role
+- ECS deployment of a new task definition revision, rendered from the repository file, waiting for service stability — done
+- Pull request checks (tests, build, Trivy) and a `main` ruleset requiring them — done (replaces the planned approval gate)
+- Claude Code Review on pull requests — done
+- Automatic rollback on failed deployments (ECS circuit breaker), verified with a deliberately broken revision; documented manual rollback — done
+- Terraform for the ECR repository, OIDC provider, and GitHub Actions IAM role — done
+- Docker layer cache and Dependabot for GitHub Actions — done
+
+### Changed from the Plan
+
+- **Approval gate dropped.** With one developer and one environment, approving a deployment only repeats the merge decision. The required `backend-check` on pull requests is the gate instead.
 
 ### Out of Scope
 
 - Frontend pipeline (Vercel already deploys on push)
 - Terraform for the ALB, CloudFront, and ECS service
 - Multiple environments beyond production
+- Running Terraform from CI (state is local)
 
 ### Goal State
 
-A backend change merged to `main` reaches ECS without manual steps, only after passing a vulnerability scan and an approval, and a failed rollout returns to the previous revision.
+A backend change reaches ECS only through a pull request that passed tests and a vulnerability scan, without manual steps after the merge, and a rollout that fails to start returns to the previous revision on its own.
 
 ---
 

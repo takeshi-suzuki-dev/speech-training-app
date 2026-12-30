@@ -20,15 +20,19 @@ though the frontend has moved off AWS.
 
 ## Backend redeploy (code change)
 
-Backend deployments are automated (Phase 2.1). Pushing a change under
-`backend/` to `main` runs `.github/workflows/backend-deploy.yml`, which:
+Backend deployments are automated (Phase 2.1). `main` accepts changes only
+through pull requests with a passing `backend-check` (squash merge only; direct
+pushes are rejected, even for admins). Merging a change under `backend/` or to
+`infra/cadence-backend-taskdef.json` runs `.github/workflows/backend-deploy.yml`,
+which:
 
-1. Authenticates to AWS through OIDC (role `cadence-github-actions`)
-2. Builds the image, tagged with the commit SHA
-3. Scans it with Trivy — fixable CRITICAL vulnerabilities fail the run here,
+1. Runs the backend tests
+2. Authenticates to AWS through OIDC (role `cadence-github-actions`)
+3. Builds the image, tagged with the commit SHA
+4. Scans it with Trivy — fixable CRITICAL vulnerabilities fail the run here,
    before anything is pushed
-4. Pushes the image to ECR
-5. Renders `infra/cadence-backend-taskdef.json` with that image, registers it
+5. Pushes the image to ECR
+6. Renders `infra/cadence-backend-taskdef.json` with that image, registers it
    as a new task definition revision, and updates
    `cadence-backend-svc`, waiting until the service is stable
 
@@ -40,7 +44,43 @@ scaled to 0 (see "Cost control"), a deployment registers the new revision but
 starts no task until it is scaled back to 1.
 
 If the Trivy step fails, read the report in the job log and upgrade the
-affected dependency (the first run was fixed by upgrading Spring Boot).
+affected dependency. When Spring Boot manages the library and no Spring Boot
+release has the fixed version yet, override it with Spring Boot's version
+property in `backend/pom.xml` (as done for `tomcat.version` and
+`httpclient5.version`), and remove the override once Spring Boot catches up.
+
+In an emergency, open a pull request and merge it with "bypass rules" (admins
+only). Direct pushes to `main` stay blocked.
+
+### Automatic rollback (circuit breaker)
+
+The service has the ECS deployment circuit breaker enabled with rollback. If
+the new revision's tasks keep failing to start, ECS abandons the deployment and
+returns to the last successful revision. The deploy job then fails with
+`Deployment … not found after stabilization. The deployment was likely rolled
+back by the deployment circuit breaker.` Expect this to take 20 minutes or
+more: each failed task takes one to two minutes and ECS spaces out restarts.
+
+To find the cause:
+
+1. ECS console → `cadence-backend-svc` → **Tasks**, filter **Stopped**, open a
+   task and read **Stopped reason**
+2. CloudWatch Logs → look for the first `Caused by:` line of the Spring
+   startup error
+
+The setting lives in AWS, not in Terraform. Check or restore it with:
+
+```bash
+aws ecs describe-services --cluster cadence-cluster --services cadence-backend-svc \
+  --region ap-northeast-1 --query 'services[0].deploymentConfiguration'
+
+aws ecs update-service --cluster cadence-cluster --service cadence-backend-svc \
+  --region ap-northeast-1 \
+  --deployment-configuration "deploymentCircuitBreaker={enable=true,rollback=true},maximumPercent=200,minimumHealthyPercent=100"
+```
+
+The breaker only detects tasks that fail to start or fail health checks. A
+revision that starts but misbehaves needs the manual rollback below.
 
 ### Roll back to the previous revision
 
@@ -183,6 +223,25 @@ aws elbv2 describe-target-health \
 
 If targets stay `draining`, check the logs above. The app takes about 50 seconds
 to start, which is why the health check grace period is set to 120 seconds.
+
+---
+
+## Terraform (pipeline resources)
+
+The ECR repository, the GitHub OIDC provider, and the IAM role
+`cadence-github-actions` with its inline policy are managed in
+`infra/terraform/` (see its README). Change them through a pull request:
+
+```bash
+cd infra/terraform
+terraform plan     # paste the result into the pull request
+# after the merge, from an up-to-date main:
+terraform apply
+terraform plan     # expect "No changes."
+```
+
+State is local (`terraform.tfstate`, git-ignored). Back it up after every
+apply; losing it means importing the resources again.
 
 ---
 
